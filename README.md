@@ -1,3 +1,5 @@
+> **AI Disclaimer:** This project was built using AI-assisted "vibe coding". Use at your own risk, review the code before deploying, and expect rough edges.
+
 <div align="center">
 
   <img src="assets/brand/app_logo_wordmark.png" alt="Nuvio" width="300" />
