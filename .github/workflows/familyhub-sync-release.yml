@@ -4,6 +4,11 @@ on:
   schedule:
     # Check upstream NuvioMedia/NuvioTV every 12 hours for new releases
     - cron: "0 */12 * * *"
+  pull_request:
+    branches: [familyhub-patch]
+    paths:
+      - "familyhub/**"
+      - ".github/workflows/familyhub-sync-release.yml"
   workflow_dispatch:
     inputs:
       target_tag:
@@ -21,17 +26,23 @@ on:
         required: false
         type: boolean
         default: false
+      dry_run:
+        description: Build, run unit tests, and upload APK artifacts without publishing a GitHub Release
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: familyhub-nuviotv-sync-release
-  cancel-in-progress: false
+  group: familyhub-nuviotv-sync-release-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   sync-and-release:
     name: Sync upstream & build FamilyHub release
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -44,7 +55,7 @@ jobs:
 
     steps:
       - name: Check out fork configuration & patch bundle
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Resolve target upstream release
         id: upstream
@@ -52,6 +63,7 @@ jobs:
           INPUT_TAG: ${{ inputs.target_tag }}
           INCLUDE_PRE: ${{ inputs.include_prereleases }}
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
+          DRY_RUN: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
         run: |
           python3 - << 'PYEOF' >> "${GITHUB_OUTPUT}"
           import json, os, subprocess, sys
@@ -61,6 +73,7 @@ jobs:
           input_tag = os.environ.get("INPUT_TAG", "").strip()
           include_pre = os.environ.get("INCLUDE_PRE", "false").lower() == "true"
           force_rebuild = os.environ.get("FORCE_REBUILD", "false").lower() == "true"
+          dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
 
           def gh_api(path):
               out = subprocess.check_output(["gh", "api", path], text=True)
@@ -91,7 +104,7 @@ jobs:
               stderr=subprocess.DEVNULL,
           )
           already_exists = exists_proc.returncode == 0
-          should_build = "true" if (force_rebuild or not already_exists) else "false"
+          should_build = "true" if (dry_run or force_rebuild or not already_exists) else "false"
 
           print(f"tag={tag}")
           print(f"prerelease={prerelease}")
@@ -152,7 +165,17 @@ jobs:
 
       - name: Set up Gradle
         if: steps.upstream.outputs.should_build == 'true'
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Verify Usenet Android sidecars
+        if: steps.upstream.outputs.should_build == 'true'
+        working-directory: upstream-src
+        run: |
+          if [[ -f native/usenet/scripts/fetch_prebuilts.py ]]; then
+            python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+            python3 native/usenet/scripts/fetch_prebuilts.py
+            python3 native/usenet/scripts/check_prebuilts.py
+          fi
 
       - name: Configure release keystore and BuildConfig properties
         if: steps.upstream.outputs.should_build == 'true'
@@ -186,22 +209,28 @@ jobs:
         run: |
           ./gradlew \
             :app:testFullReleaseUnitTest \
-            --tests 'com.nuvio.tv.core.profile.ExternalProfileSwitchTest' \
-            --tests 'com.nuvio.tv.core.sync.androidtv.AndroidTvChannelManagerTest' \
+            --tests 'com.nuvio.tv.core.profile.*' \
+            --tests 'com.nuvio.tv.core.sync.androidtv.*' \
+            --tests 'com.nuvio.tv.core.recommendations.*' \
+            --tests 'com.nuvio.tv.core.player.StreamAutoPlaySelectorTest' \
+            --tests 'com.nuvio.tv.core.player.StreamFallbackSessionTest' \
+            --tests 'com.nuvio.tv.ui.screens.player.PlaybackProfileRouteTest' \
+            --tests 'com.nuvio.tv.ui.screens.stream.*' \
             --tests 'com.nuvio.tv.updater.*' \
+            --tests '*Usenet*' \
             :app:assembleFullRelease \
             --stacktrace
 
       - name: Upload APK build artifacts
         if: steps.upstream.outputs.should_build == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: familyhub-nuviotv-${{ steps.upstream.outputs.tag }}
           path: upstream-src/app/build/outputs/apk/full/release/*.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release on fork
-        if: steps.upstream.outputs.should_build == 'true'
+        if: steps.upstream.outputs.should_build == 'true' && github.event_name != 'pull_request' && inputs.dry_run != true
         env:
           TAG: ${{ steps.upstream.outputs.tag }}
           PRE: ${{ steps.upstream.outputs.prerelease }}
