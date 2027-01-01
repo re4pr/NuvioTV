@@ -1,8 +1,8 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index bc5add0..9d562d2 100644
+index 6b134bed0..48fe74431 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -177,8 +177,14 @@ android {
+@@ -180,8 +180,14 @@ android {
          buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
  
          // In-app updater (GitHub Releases)
@@ -20,10 +20,10 @@ index bc5add0..9d562d2 100644
  
      flavorDimensions += "distribution"
 diff --git a/app/src/main/java/com/nuvio/tv/MainActivity.kt b/app/src/main/java/com/nuvio/tv/MainActivity.kt
-index 349a4f3..f7e5e4a 100644
+index 8a4503d86..136e4e12c 100644
 --- a/app/src/main/java/com/nuvio/tv/MainActivity.kt
 +++ b/app/src/main/java/com/nuvio/tv/MainActivity.kt
-@@ -145,6 +145,8 @@ import com.nuvio.tv.core.deeplink.DeepLinkHandler
+@@ -157,6 +157,8 @@ import com.nuvio.tv.ui.components.TrackingAddonConsentDialog
  import com.nuvio.tv.core.deeplink.DeepLinkParser
  import com.nuvio.tv.core.player.PlayerWindowBackdrop
  import com.nuvio.tv.core.party.PartyRepository
@@ -32,18 +32,20 @@ index 349a4f3..f7e5e4a 100644
  import com.nuvio.tv.core.profile.ProfileManager
  import com.nuvio.tv.core.sync.ProfileSyncService
  import com.nuvio.tv.core.sync.StartupSyncService
-@@ -215,8 +217,10 @@ import javax.inject.Inject
- import kotlinx.coroutines.delay
+@@ -233,10 +235,12 @@ import kotlinx.coroutines.delay
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flatMapLatest
+ import kotlinx.coroutines.flow.flowOf
  import kotlinx.coroutines.flow.map
  import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
  
  val LocalSidebarExpanded = compositionLocalOf { false }
- val LocalContentFocusRequester = compositionLocalOf { FocusRequester.Default }
-@@ -330,6 +334,8 @@ open class MainActivity : ComponentActivity() {
+ val LocalRootContentInset = compositionLocalOf { 0.dp }
+@@ -365,6 +369,8 @@ open class MainActivity : ComponentActivity() {
  
      private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
      private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
@@ -52,7 +54,7 @@ index 349a4f3..f7e5e4a 100644
  
      private lateinit var jankStats: JankStats
  
-@@ -396,6 +402,10 @@ open class MainActivity : ComponentActivity() {
+@@ -443,6 +449,10 @@ open class MainActivity : ComponentActivity() {
          val launchEpisode = intent?.getIntExtra("episode", -1)?.takeIf { it >= 0 }
          val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
          captureDeepLinkIntent(intent)
@@ -63,16 +65,16 @@ index 349a4f3..f7e5e4a 100644
  
          setContent {
              var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
-@@ -440,6 +450,8 @@ open class MainActivity : ComponentActivity() {
+@@ -478,6 +488,8 @@ open class MainActivity : ComponentActivity() {
              }
  
              val activeProfileId by profileManager.activeProfileId.collectAsState()
 +            val activeProfileReady by profileManager.activeProfileReady.collectAsState()
 +            val externalProfileRequest by pendingExternalProfileRequest.collectAsState()
              val startupSplashEnabled by profileManager.startupSplashEnabled.collectAsState()
-             val startupLoadingState = remember(activeProfileId, startupSession) { StartupLoadingState() }
-             val profiles by profileManager.profiles.collectAsState()
-@@ -467,7 +479,8 @@ open class MainActivity : ComponentActivity() {
+             val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+             val intro = launchAnimation?.takeIf { startupSplashEnabled && motionScale?.scaleFactor != 0f }
+@@ -532,7 +544,8 @@ open class MainActivity : ComponentActivity() {
              var profileSwitchedManually by remember { mutableStateOf(false) }
              val shouldAutoSelectProfile = rememberLastProfileEnabled &&
                  hasEverSelectedProfile && !activeProfileHasPin &&
@@ -82,7 +84,7 @@ index 349a4f3..f7e5e4a 100644
              if (shouldAutoSelectProfile && !splashTriggered) {
                  splashTriggered = true
                  hasSelectedProfileThisSession = true
-@@ -483,6 +496,64 @@ open class MainActivity : ComponentActivity() {
+@@ -548,6 +561,64 @@ open class MainActivity : ComponentActivity() {
                      }
                  }
              }
@@ -147,7 +149,7 @@ index 349a4f3..f7e5e4a 100644
  
              var avatarCatalog by remember { mutableStateOf(emptyList<com.nuvio.tv.data.remote.supabase.AvatarCatalogItem>()) }
              val avatarMemberAccess by memberAccessRepository.access.collectAsState()
-@@ -741,9 +812,14 @@ open class MainActivity : ComponentActivity() {
+@@ -823,9 +894,14 @@ open class MainActivity : ComponentActivity() {
                      var startupDestination = StartupDestination.Loading
                      val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
                          authState !is AuthState.Loading
@@ -164,7 +166,7 @@ index 349a4f3..f7e5e4a 100644
                      } else if (
                          hasSeenAuthQrOnFirstLaunch == false &&
                          authState !is AuthState.FullAccount &&
-@@ -822,6 +898,7 @@ open class MainActivity : ComponentActivity() {
+@@ -904,6 +980,7 @@ open class MainActivity : ComponentActivity() {
                              }
                          )
                      } else {
@@ -172,7 +174,7 @@ index 349a4f3..f7e5e4a 100644
  
                      val layoutChosen = mainUiPrefs.hasChosenLayout
                      val prefsLoading = layoutChosen == null || !mainUiPrefs.experienceModeLoaded || installedAddons == null
-@@ -922,35 +999,15 @@ open class MainActivity : ComponentActivity() {
+@@ -1047,35 +1124,15 @@ open class MainActivity : ComponentActivity() {
                          }
                      }
  
@@ -215,7 +217,7 @@ index 349a4f3..f7e5e4a 100644
                          }
                      }
  
-@@ -978,16 +1035,25 @@ open class MainActivity : ComponentActivity() {
+@@ -1103,16 +1160,25 @@ open class MainActivity : ComponentActivity() {
                                      contentId = contentId,
                                      contentName = name,
                                      returnToDetailOnBack = contentType.equals("series", ignoreCase = true),
@@ -244,7 +246,7 @@ index 349a4f3..f7e5e4a 100644
                          }
                      }
  
-@@ -1237,9 +1303,10 @@ open class MainActivity : ComponentActivity() {
+@@ -1400,9 +1466,10 @@ open class MainActivity : ComponentActivity() {
                              )
                          }
                      }
@@ -258,7 +260,7 @@ index 349a4f3..f7e5e4a 100644
      }
  
                      LaunchedEffect(startupDestination, startupLoadingState) {
-@@ -1317,10 +1384,12 @@ open class MainActivity : ComponentActivity() {
+@@ -1493,10 +1560,12 @@ open class MainActivity : ComponentActivity() {
          setIntent(intent)
          captureDeepLinkIntent(intent)
          captureLaunchIntent(intent)
@@ -271,7 +273,7 @@ index 349a4f3..f7e5e4a 100644
          pendingDeepLinkUrl.value = url
      }
  
-@@ -1331,6 +1400,15 @@ open class MainActivity : ComponentActivity() {
+@@ -1507,6 +1576,15 @@ open class MainActivity : ComponentActivity() {
          pendingLaunchIntent.value = intent
      }
  
@@ -288,10 +290,10 @@ index 349a4f3..f7e5e4a 100644
          super.onPause()
          if (::jankStats.isInitialized) jankStats.isTrackingEnabled = false
 diff --git a/app/src/main/java/com/nuvio/tv/core/player/StreamAutoPlaySelector.kt b/app/src/main/java/com/nuvio/tv/core/player/StreamAutoPlaySelector.kt
-index 0079104..65fda88 100644
+index 37d46ca68..48c43dd64 100644
 --- a/app/src/main/java/com/nuvio/tv/core/player/StreamAutoPlaySelector.kt
 +++ b/app/src/main/java/com/nuvio/tv/core/player/StreamAutoPlaySelector.kt
-@@ -93,6 +93,23 @@ object StreamAutoPlaySelector {
+@@ -109,6 +109,23 @@ object StreamAutoPlaySelector {
          return selectBingeGroupMatch(visible, targetBingeGroup)
      }
  
@@ -315,7 +317,7 @@ index 0079104..65fda88 100644
      fun selectAutoPlayStream(
          streams: List<Stream>,
          mode: StreamAutoPlayMode,
-@@ -103,7 +120,9 @@ object StreamAutoPlaySelector {
+@@ -119,7 +136,9 @@ object StreamAutoPlaySelector {
          selectedPlugins: Set<String>,
          preferredBingeGroup: String? = null,
          preferBingeGroupInSelection: Boolean = false,
@@ -326,7 +328,7 @@ index 0079104..65fda88 100644
      ): Stream? {
          if (streams.isEmpty()) return null
  
-@@ -151,7 +170,19 @@ object StreamAutoPlaySelector {
+@@ -171,7 +190,19 @@ object StreamAutoPlaySelector {
  
          return when (mode) {
              StreamAutoPlayMode.MANUAL -> null
@@ -348,7 +350,7 @@ index 0079104..65fda88 100644
                  val pattern = regexPattern.trim()
  
 diff --git a/app/src/main/java/com/nuvio/tv/core/recommendations/ProgramBuilder.kt b/app/src/main/java/com/nuvio/tv/core/recommendations/ProgramBuilder.kt
-index 99691be..c9180a0 100644
+index fa950fc96..892d73ae8 100644
 --- a/app/src/main/java/com/nuvio/tv/core/recommendations/ProgramBuilder.kt
 +++ b/app/src/main/java/com/nuvio/tv/core/recommendations/ProgramBuilder.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -356,10 +358,10 @@ index 99691be..c9180a0 100644
  import androidx.tvprovider.media.tv.WatchNextProgram
  import com.nuvio.tv.MainActivity
 +import com.nuvio.tv.core.profile.ExternalProfileSwitch
+ import com.nuvio.tv.data.mediaserver.plex.PlexArtworkLink
  import com.nuvio.tv.domain.model.WatchProgress
  import dagger.hilt.android.qualifiers.ApplicationContext
- import javax.inject.Inject
-@@ -22,7 +23,7 @@ class ProgramBuilder @Inject constructor(
+@@ -23,7 +24,7 @@ class ProgramBuilder @Inject constructor(
          else
              "wn_${progress.contentId}"
  
@@ -368,7 +370,7 @@ index 99691be..c9180a0 100644
          val isMovie = progress.contentType == "movie"
          val programType = if (isMovie) {
              TvContractCompat.WatchNextPrograms.TYPE_MOVIE
-@@ -36,7 +37,7 @@ class ProgramBuilder @Inject constructor(
+@@ -37,7 +38,7 @@ class ProgramBuilder @Inject constructor(
              .setTitle(progress.name)
              .setLastEngagementTimeUtcMillis(progress.lastWatched)
              .setInternalProviderId(watchNextId(progress))
@@ -377,7 +379,7 @@ index 99691be..c9180a0 100644
  
          builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
  
-@@ -222,7 +223,7 @@ class ProgramBuilder @Inject constructor(
+@@ -223,7 +224,7 @@ class ProgramBuilder @Inject constructor(
          }
      }
  
@@ -386,7 +388,7 @@ index 99691be..c9180a0 100644
          Uri.parse(
              Intent(context, MainActivity::class.java).apply {
                  action = Intent.ACTION_VIEW
-@@ -237,6 +238,9 @@ class ProgramBuilder @Inject constructor(
+@@ -238,6 +239,9 @@ class ProgramBuilder @Inject constructor(
                  progress.episode?.let { putExtra("episode", it) }
                  progress.episodeTitle?.let { putExtra("episodeTitle", it) }
                  putExtra("launchMode", "stream")
@@ -397,7 +399,7 @@ index 99691be..c9180a0 100644
              }.toUri(Intent.URI_INTENT_SCHEME)
          )
 diff --git a/app/src/main/java/com/nuvio/tv/core/recommendations/TvRecommendationManager.kt b/app/src/main/java/com/nuvio/tv/core/recommendations/TvRecommendationManager.kt
-index 99365bb..571ee09 100644
+index 99365bb44..571ee0924 100644
 --- a/app/src/main/java/com/nuvio/tv/core/recommendations/TvRecommendationManager.kt
 +++ b/app/src/main/java/com/nuvio/tv/core/recommendations/TvRecommendationManager.kt
 @@ -6,6 +6,7 @@ import android.util.Log
@@ -572,7 +574,7 @@ index 99365bb..571ee09 100644
                  }
              }
 diff --git a/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManager.kt b/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManager.kt
-index 980d2f3..fa4cae7 100644
+index 187cf9ff0..eac21ca6a 100644
 --- a/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManager.kt
 +++ b/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManager.kt
 @@ -13,6 +13,7 @@ import androidx.tvprovider.media.tv.PreviewProgram
@@ -580,10 +582,10 @@ index 980d2f3..fa4cae7 100644
  import com.nuvio.tv.MainActivity
  import com.nuvio.tv.R
 +import com.nuvio.tv.core.profile.ExternalProfileSwitch
+ import com.nuvio.tv.data.mediaserver.plex.PlexArtworkLink
  import com.nuvio.tv.domain.model.WatchProgress
  import dagger.hilt.android.qualifiers.ApplicationContext
- import kotlinx.coroutines.Dispatchers
-@@ -31,8 +32,10 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -32,8 +33,10 @@ class AndroidTvChannelManager @Inject constructor(
      private val prefs: TvChannelPreferences,
  ) {
      private val syncedProgramFingerprints = ConcurrentHashMap<String, ChannelProgramFingerprint>()
@@ -594,7 +596,7 @@ index 980d2f3..fa4cae7 100644
          val title: String?,
          val position: Int?,
          val duration: Int?,
-@@ -125,9 +128,12 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -126,9 +129,12 @@ class AndroidTvChannelManager @Inject constructor(
       * Syncs [items] to the Continue Watching channel: upserts present items and
       * removes rows that are no longer in the list (completed or dismissed).
       */
@@ -608,7 +610,7 @@ index 980d2f3..fa4cae7 100644
              val channelId = ensureChannel() ?: return@runCatching
              val existing = queryExistingPrograms(channelId)
              val desiredKeys = items.map { progressKey(it) }.toSet()
-@@ -160,6 +166,7 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -161,6 +167,7 @@ class AndroidTvChannelManager @Inject constructor(
                  }
  
                  val newFingerprint = ChannelProgramFingerprint(
@@ -616,7 +618,7 @@ index 980d2f3..fa4cae7 100644
                      title = progress.name,
                      position = positionMs,
                      duration = progress.duration.toInt(),
-@@ -173,6 +180,7 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -174,6 +181,7 @@ class AndroidTvChannelManager @Inject constructor(
                  val oldFingerprint = syncedProgramFingerprints[key]
  
                  if (!rowIds.isNullOrEmpty() && oldFingerprint != null &&
@@ -624,7 +626,7 @@ index 980d2f3..fa4cae7 100644
                      oldFingerprint.title == newFingerprint.title &&
                      oldFingerprint.imageUri == newFingerprint.imageUri &&
                      oldFingerprint.logoUri == newFingerprint.logoUri &&
-@@ -186,7 +194,7 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -187,7 +195,7 @@ class AndroidTvChannelManager @Inject constructor(
                      return@forEachIndexed
                  }
  
@@ -633,7 +635,7 @@ index 980d2f3..fa4cae7 100644
                  if (!rowIds.isNullOrEmpty()) {
                      val primaryRowId = rowIds.first()
                      // UPDATE the existing program row in place — keeping its row ID stable.
-@@ -210,6 +218,9 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -211,6 +219,9 @@ class AndroidTvChannelManager @Inject constructor(
                  syncedProgramFingerprints[key] = newFingerprint
                  Log.d(TAG, "${if (!rowIds.isNullOrEmpty()) "Updated" else "Inserted"} program key=$key pos=${values.getAsInteger("last_playback_position_millis")} dur=${values.getAsInteger("duration_millis")} pct=${progress.progressPercent}")
              }
@@ -643,7 +645,7 @@ index 980d2f3..fa4cae7 100644
          }.onFailure { Log.w(TAG, "reconcile failed", it) }
      }
  
-@@ -263,7 +274,8 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -264,7 +275,8 @@ class AndroidTvChannelManager @Inject constructor(
          progress: WatchProgress,
          channelId: Long,
          sortOrder: Int,
@@ -653,7 +655,7 @@ index 980d2f3..fa4cae7 100644
      ): ContentValues {
          val intentUri = Uri.parse(
              Intent(context, MainActivity::class.java).apply {
-@@ -279,6 +291,9 @@ class AndroidTvChannelManager @Inject constructor(
+@@ -280,6 +292,9 @@ class AndroidTvChannelManager @Inject constructor(
                  progress.episode?.let { putExtra("episode", it) }
                  progress.episodeTitle?.let { putExtra("episodeTitle", it) }
                  putExtra("launchMode", "stream")
@@ -664,56 +666,11 @@ index 980d2f3..fa4cae7 100644
              }.toUri(Intent.URI_INTENT_SCHEME)
          )
 diff --git a/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncService.kt b/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncService.kt
-index 52fa8c3..b310bbe 100644
+index 442500dc5..ef4a0c47c 100644
 --- a/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncService.kt
 +++ b/app/src/main/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncService.kt
-@@ -5,6 +5,7 @@ import android.util.Log
- import com.nuvio.tv.core.poster.CustomPosterScreen
- import com.nuvio.tv.core.poster.patternForScreen
- import com.nuvio.tv.core.poster.withCustomPosterArt
-+import com.nuvio.tv.core.profile.ProfileManager
- import com.nuvio.tv.core.recommendations.TvRecommendationManager
- import com.nuvio.tv.data.local.CachedInProgressItem
- import com.nuvio.tv.data.local.CachedNextUpItem
-@@ -48,7 +49,8 @@ class AndroidTvChannelSyncService @Inject constructor(
-     private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
-     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
-     private val traktSettingsDataStore: TraktSettingsDataStore,
--    private val tvRecommendationManager: TvRecommendationManager
-+    private val tvRecommendationManager: TvRecommendationManager,
-+    private val profileManager: ProfileManager
- ) {
-     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+@@ -116,13 +116,13 @@ class AndroidTvChannelSyncService @Inject constructor(
  
-@@ -107,6 +109,7 @@ class AndroidTvChannelSyncService @Inject constructor(
-      * Called both from the live observer and from [TvChannelRefreshJobService].
-      */
-     suspend fun reconcileFromCache(settings: ChannelSettingsSnapshot? = null) {
-+        val profileId = profileManager.activeProfileId.value
-         val resolvedSettings = settings ?: run {
-             val daysCap = traktSettingsDataStore.continueWatchingDaysCap.first()
-             val dismissed = traktSettingsDataStore.dismissedNextUpKeys.first()
-@@ -114,9 +117,9 @@ class AndroidTvChannelSyncService @Inject constructor(
-             ChannelSettingsSnapshot(daysCap, dismissed, useEpisodeThumbnails)
-         }
- 
--        val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot() }
-+        val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot(profileId) }
-             .getOrDefault(emptyList())
--        val nextUpItems = runCatching { cwEnrichmentCache.getNextUpSnapshot() }
-+        val nextUpItems = runCatching { cwEnrichmentCache.getNextUpSnapshot(profileId) }
-             .getOrDefault(emptyList())
- 
-         val posterPattern = patternForScreen(
-@@ -127,15 +130,20 @@ class AndroidTvChannelSyncService @Inject constructor(
-         val channelItems = buildChannelItems(inProgressItems, nextUpItems, resolvedSettings)
-             .withCustomPosterArt(posterPattern)
- 
-+        if (profileManager.activeProfileId.value != profileId) {
-+            Log.d(TAG, "Profile switched during reconcile prep ($profileId -> ${profileManager.activeProfileId.value}); skipping stale publish")
-+            return
-+        }
-+
          Log.d(
              TAG,
 -            "Reconciling from cache: ${channelItems.size} items " +
@@ -729,63 +686,11 @@ index 52fa8c3..b310bbe 100644
          }
      }
  
-diff --git a/app/src/main/java/com/nuvio/tv/data/local/ContinueWatchingEnrichmentCache.kt b/app/src/main/java/com/nuvio/tv/data/local/ContinueWatchingEnrichmentCache.kt
-index cff649c..98ae1f3 100644
---- a/app/src/main/java/com/nuvio/tv/data/local/ContinueWatchingEnrichmentCache.kt
-+++ b/app/src/main/java/com/nuvio/tv/data/local/ContinueWatchingEnrichmentCache.kt
-@@ -95,17 +95,19 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
- 
-     // --- Next Up snapshot cache ---
- 
--    private fun nextUpFile(): File {
--        val profileId = profileManager.activeProfileId.value
-+    private fun nextUpFile(profileId: Int = profileManager.activeProfileId.value): File {
-         val dir = File(context.filesDir, "cw_enrichment")
-         dir.mkdirs()
-         return File(dir, "nextup_${profileId}.json")
-     }
- 
--    suspend fun getNextUpSnapshot(): List<CachedNextUpItem> = withContext(Dispatchers.IO) {
-+    suspend fun getNextUpSnapshot(): List<CachedNextUpItem> =
-+        getNextUpSnapshot(profileManager.activeProfileId.value)
-+
-+    suspend fun getNextUpSnapshot(profileId: Int): List<CachedNextUpItem> = withContext(Dispatchers.IO) {
-         mutex.withLock {
-             try {
--                val file = nextUpFile()
-+                val file = nextUpFile(profileId)
-                 if (!file.exists()) return@withContext emptyList()
-                 gson.fromJson(file.readText(), object : TypeToken<List<CachedNextUpItem>>() {}.type)
-                     ?: emptyList()
-@@ -141,17 +143,19 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
- 
-     // --- In-progress snapshot cache ---
- 
--    private fun inProgressFile(): File {
--        val profileId = profileManager.activeProfileId.value
-+    private fun inProgressFile(profileId: Int = profileManager.activeProfileId.value): File {
-         val dir = File(context.filesDir, "cw_enrichment")
-         dir.mkdirs()
-         return File(dir, "inprogress_${profileId}.json")
-     }
- 
--    suspend fun getInProgressSnapshot(): List<CachedInProgressItem> = withContext(Dispatchers.IO) {
-+    suspend fun getInProgressSnapshot(): List<CachedInProgressItem> =
-+        getInProgressSnapshot(profileManager.activeProfileId.value)
-+
-+    suspend fun getInProgressSnapshot(profileId: Int): List<CachedInProgressItem> = withContext(Dispatchers.IO) {
-         mutex.withLock {
-             try {
--                val file = inProgressFile()
-+                val file = inProgressFile(profileId)
-                 if (!file.exists()) return@withContext emptyList()
-                 gson.fromJson(file.readText(), object : TypeToken<List<CachedInProgressItem>>() {}.type)
-                     ?: emptyList()
 diff --git a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
-index cf44453..799da54 100644
+index cff46f90b..7e3aed939 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
-@@ -558,6 +558,16 @@ private fun PlaybackNavHost(
+@@ -655,6 +655,16 @@ private fun PlaybackNavHost(
                      type = NavType.StringType
                      nullable = true
                      defaultValue = null
@@ -803,11 +708,11 @@ index cf44453..799da54 100644
              )
          ) { backStackEntry ->
 diff --git a/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt b/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt
-index ae332a8..9ce2cbd 100644
+index 9ed4a732e..2672fbc89 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt
-@@ -27,7 +27,7 @@ sealed class Screen(val route: String) {
-             return "detail/$encodedItemId/$encodedItemType?addonBaseUrl=$encodedAddon&returnFocusSeason=${returnFocusSeason ?: ""}&returnFocusEpisode=${returnFocusEpisode ?: ""}&returnToHomeOnBack=$returnToHomeOnBack&heroBackdropUrl=$encodedHeroBackdrop&playOnLoad=$playOnLoad&manualSelection=$manualSelection"
+@@ -44,7 +44,7 @@ sealed class Screen(val route: String) {
+                 } ?: "")
          }
      }
 -    data object Stream : Screen("stream/{videoId}/{contentType}/{title}?poster={poster}&backdrop={backdrop}&logo={logo}&season={season}&episode={episode}&episodeName={episodeName}&genres={genres}&year={year}&contentId={contentId}&contentName={contentName}&runtime={runtime}&manualSelection={manualSelection}&returnToDetailOnBack={returnToDetailOnBack}&returnToHomeOnBack={returnToHomeOnBack}&startFromBeginning={startFromBeginning}&contentLanguage={contentLanguage}&profileId={profileId}") {
@@ -815,7 +720,7 @@ index ae332a8..9ce2cbd 100644
          private fun encode(value: String): String =
              URLEncoder.encode(value, "UTF-8").replace("+", "%20")
  
-@@ -51,7 +51,9 @@ sealed class Screen(val route: String) {
+@@ -68,7 +68,9 @@ sealed class Screen(val route: String) {
              returnToHomeOnBack: Boolean = false,
              startFromBeginning: Boolean = false,
              contentLanguage: String? = null,
@@ -826,7 +731,7 @@ index ae332a8..9ce2cbd 100644
          ): String {
              val encodedVideoId = encode(videoId)
              val encodedContentTypePath = encode(contentType)
-@@ -65,7 +67,8 @@ sealed class Screen(val route: String) {
+@@ -82,7 +84,8 @@ sealed class Screen(val route: String) {
              val encodedContentId = contentId?.let { encode(it) } ?: ""
              val encodedContentName = contentName?.let { encode(it) } ?: ""
              val encodedContentLanguage = contentLanguage?.let { encode(it) } ?: ""
@@ -835,12 +740,12 @@ index ae332a8..9ce2cbd 100644
 +            return "stream/$encodedVideoId/$encodedContentTypePath/$encodedTitle?poster=$encodedPoster&backdrop=$encodedBackdrop&logo=$encodedLogo&season=${season ?: ""}&episode=${episode ?: ""}&episodeName=$encodedEpisodeName&genres=$encodedGenres&year=$encodedYear&contentId=$encodedContentId&contentName=$encodedContentName&runtime=${runtime ?: ""}&manualSelection=$manualSelection&returnToDetailOnBack=$returnToDetailOnBack&returnToHomeOnBack=$returnToHomeOnBack&startFromBeginning=$startFromBeginning&contentLanguage=$encodedContentLanguage&profileId=${profileId ?: ""}&autoPlayFirst=$autoPlayFirst&preferAddon=$encodedPreferAddon"
          }
      }
-     data object Player : Screen("player/{streamUrl}/{title}?streamName={streamName}&year={year}&headers={headers}&contentId={contentId}&contentType={contentType}&contentName={contentName}&poster={poster}&backdrop={backdrop}&logo={logo}&videoId={videoId}&season={season}&episode={episode}&episodeTitle={episodeTitle}&bingeGroup={bingeGroup}&autoPlayNav={autoPlayNav}&returnToDetailOnBack={returnToDetailOnBack}&returnToHomeOnBack={returnToHomeOnBack}&filename={filename}&videoHash={videoHash}&videoSize={videoSize}&startFromBeginning={startFromBeginning}&addonName={addonName}&addonLogo={addonLogo}&streamDescription={streamDescription}&infoHash={infoHash}&fileIdx={fileIdx}&sources={sources}&contentLanguage={contentLanguage}&cloudSessionToken={cloudSessionToken}&launchStartedAtMs={launchStartedAtMs}&profileId={profileId}&audioDelayMs={audioDelayMs}&audioDelayLanguage={audioDelayLanguage}") {
+     data object Player : Screen("player/{streamUrl}/{title}?streamName={streamName}&year={year}&headers={headers}&contentId={contentId}&contentType={contentType}&contentName={contentName}&poster={poster}&backdrop={backdrop}&logo={logo}&videoId={videoId}&season={season}&episode={episode}&episodeTitle={episodeTitle}&bingeGroup={bingeGroup}&autoPlayNav={autoPlayNav}&returnToDetailOnBack={returnToDetailOnBack}&returnToHomeOnBack={returnToHomeOnBack}&filename={filename}&videoHash={videoHash}&videoSize={videoSize}&startFromBeginning={startFromBeginning}&addonName={addonName}&addonLogo={addonLogo}&streamDescription={streamDescription}&infoHash={infoHash}&fileIdx={fileIdx}&sources={sources}&contentLanguage={contentLanguage}&cloudSessionToken={cloudSessionToken}&launchStartedAtMs={launchStartedAtMs}&profileId={profileId}&audioDelayMs={audioDelayMs}&audioDelayLanguage={audioDelayLanguage}&fromLinkCache={fromLinkCache}&streamType={streamType}&clearKeys={clearKeys}") {
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt
-index 3d3eefb..1745d5d 100644
+index c3f116ecf..68d55fa7e 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt
-@@ -30,6 +30,7 @@ import com.nuvio.tv.data.local.PlayerPreference
+@@ -28,6 +28,7 @@ import com.nuvio.tv.data.local.PlayerPreference
  import com.nuvio.tv.data.local.PlayerSettings
  import com.nuvio.tv.data.local.PlayerSettingsDataStore
  import com.nuvio.tv.data.local.StreamAutoPlayMode
@@ -848,7 +753,7 @@ index 3d3eefb..1745d5d 100644
  import com.nuvio.tv.data.local.StreamBadgeSettingsDataStore
  import com.nuvio.tv.data.local.StreamLinkCacheDataStore
  import com.nuvio.tv.data.local.BingeGroupCacheDataStore
-@@ -150,6 +151,12 @@ class StreamScreenViewModel @Inject constructor(
+@@ -160,6 +161,12 @@ class StreamScreenViewModel @Inject constructor(
      private val manualSelection: Boolean = savedStateHandle.get<String>("manualSelection")
          ?.toBooleanStrictOrNull()
          ?: false
@@ -861,7 +766,7 @@ index 3d3eefb..1745d5d 100644
      private val streamCacheKey: String = "${contentType.lowercase()}|$videoId"
      private val partyKey: String = com.nuvio.tv.core.party.partyMediaKey(
          metaType = contentType,
-@@ -407,14 +414,32 @@ class StreamScreenViewModel @Inject constructor(
+@@ -437,14 +444,32 @@ class StreamScreenViewModel @Inject constructor(
          streamLoadJob = newScope.launch {
              streamLoadCompleted = false
              val playerSettings = playerSettingsDataStore.playerSettings.first()
@@ -895,7 +800,7 @@ index 3d3eefb..1745d5d 100644
                  )
                  // In MANUAL mode, still enable direct auto-play if a persisted
                  // binge group exists - same behavior as playNextEpisode in the player.
-@@ -431,7 +456,8 @@ class StreamScreenViewModel @Inject constructor(
+@@ -461,7 +486,8 @@ class StreamScreenViewModel @Inject constructor(
              }
  
              if (
@@ -905,7 +810,7 @@ index 3d3eefb..1745d5d 100644
                  !StreamAutoPlayPolicy.isRegexSelectionConfigured(playerSettings.streamAutoPlayRegex)
              ) {
                  directAutoPlayFlowEnabledForSession = false
-@@ -530,6 +556,22 @@ class StreamScreenViewModel @Inject constructor(
+@@ -585,6 +611,22 @@ class StreamScreenViewModel @Inject constructor(
                  addonRepository.getInstalledAddons().first().enabledAddons()
              }
              val installedAddonOrder = installedAddons.map { it.displayName }
@@ -925,19 +830,19 @@ index 3d3eefb..1745d5d 100644
 +            } else {
 +                preferredServerNames
 +            }
-             val directDebridSourceNames = emptyList<String>()
-             val directDebridAvailable = false
-             val persistedBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
-@@ -547,7 +589,7 @@ class StreamScreenViewModel @Inject constructor(
+             val usenetAddonsAbove = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                 runCatching { usenetSourceSettings.read().addonsAbove }.getOrNull()
+             }
+@@ -607,7 +649,7 @@ class StreamScreenViewModel @Inject constructor(
                  val orderedAddonStreams = StreamAutoPlaySelector.orderAddonStreams(
                      addonStreamGroups,
-                     installedAddonOrder,
+                     sourceOrder,
 -                    preferredServerNames
 +                    effectivePreferredNames
                  )
  
                  // Preserve badges already computed by prior badge jobs so they
-@@ -620,11 +662,11 @@ class StreamScreenViewModel @Inject constructor(
+@@ -682,11 +724,11 @@ class StreamScreenViewModel @Inject constructor(
                      // Fall back to binge group alone
                      bingeAndFilename ?: bingeAndInfoHash ?: StreamAutoPlaySelector.selectAutoPlayStream(
                          streams = allStreams,
@@ -952,7 +857,7 @@ index 3d3eefb..1745d5d 100644
                          selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                          preferredBingeGroup = persistedBingeGroup,
                          preferBingeGroupInSelection = true,
-@@ -644,14 +686,16 @@ class StreamScreenViewModel @Inject constructor(
+@@ -706,14 +748,16 @@ class StreamScreenViewModel @Inject constructor(
                  } else {
                      StreamAutoPlaySelector.selectAutoPlayStream(
                          streams = allStreams,
@@ -973,14 +878,14 @@ index 3d3eefb..1745d5d 100644
                      )
                  }
                  if (selectedAutoPlayStream != null) {
-@@ -843,16 +887,16 @@ class StreamScreenViewModel @Inject constructor(
+@@ -910,16 +954,16 @@ class StreamScreenViewModel @Inject constructor(
                                  // match is found we can start playback immediately
                                  // without waiting for the full timeout.
                                  val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
--                                    result.data, installedAddonOrder, preferredServerNames
-+                                    result.data, installedAddonOrder, effectivePreferredNames
+-                                    result.data, sourceOrder, preferredServerNames
++                                    result.data, sourceOrder, effectivePreferredNames
                                  )
-                                 val allStreams = orderedStreams.flatMap { it.streams }
+                                 val allStreams = orderedStreams.flattenInSearchOrder()
                                  val earlyMatch = StreamAutoPlaySelector.selectAutoPlayStream(
                                      streams = allStreams,
 -                                    mode = playerSettings.streamAutoPlayMode,
@@ -994,15 +899,15 @@ index 3d3eefb..1745d5d 100644
                                      selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                                      preferredBingeGroup = persistedBingeGroup,
                                      preferBingeGroupInSelection = true,
-@@ -869,6 +913,28 @@ class StreamScreenViewModel @Inject constructor(
+@@ -936,6 +980,28 @@ class StreamScreenViewModel @Inject constructor(
                                      }
                                  }
                              }
 +                            if (!autoSelectTriggered && !resolvedAutoPlayTarget && !autoPlayHandledForSession && !timeoutElapsed && forceOneClick && !preferAddonKeyword.isNullOrBlank()) {
 +                                val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
-+                                    result.data, installedAddonOrder, effectivePreferredNames
++                                    result.data, sourceOrder, effectivePreferredNames
 +                                )
-+                                val allStreams = orderedStreams.flatMap { it.streams }
++                                val allStreams = orderedStreams.flattenInSearchOrder()
 +                                val earlyPreferredMatch = StreamAutoPlaySelector.selectFirstPreferredAddonStream(
 +                                    streams = allStreams,
 +                                    installedAddonNames = installedAddonOrder.toSet(),
@@ -1024,7 +929,7 @@ index 3d3eefb..1745d5d 100644
                          is NetworkResult.Error -> {
                              if (directAutoPlayFlowEnabledForSession) {
 diff --git a/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManagerTest.kt b/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManagerTest.kt
-index 830e1ff..63017f3 100644
+index 830e1ff2e..63017f32c 100644
 --- a/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManagerTest.kt
 +++ b/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelManagerTest.kt
 @@ -174,6 +174,25 @@ class AndroidTvChannelManagerTest {
@@ -1053,3 +958,25 @@ index 830e1ff..63017f3 100644
      // --- helpers ---
  
      private fun setupLeanback() {
+diff --git a/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncServiceProfileTest.kt b/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncServiceProfileTest.kt
+index 8a2f6c94f..5c075a347 100644
+--- a/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncServiceProfileTest.kt
++++ b/app/src/test/java/com/nuvio/tv/core/sync/androidtv/AndroidTvChannelSyncServiceProfileTest.kt
+@@ -60,7 +60,7 @@ class AndroidTvChannelSyncServiceProfileTest {
+         reconcile.join()
+ 
+         val reconciled = slot<List<WatchProgress>>()
+-        coVerify(exactly = 1) { manager.reconcile(capture(reconciled)) }
++        coVerify(exactly = 1) { manager.reconcile(capture(reconciled), 3) }
+         assertEquals(setOf("tt_p3_movie", "tt_p3_show"), reconciled.captured.map { it.contentId }.toSet())
+         assertEquals("backdrop", reconciled.captured.single { it.contentId == "tt_p3_movie" }.backdrop)
+ 
+@@ -71,7 +71,7 @@ class AndroidTvChannelSyncServiceProfileTest {
+         activeProfile.value = 3; ready.value = true
+         withSettings.join()
+         val reconciledAgain = mutableListOf<List<WatchProgress>>()
+-        coVerify(exactly = 2) { manager.reconcile(capture(reconciledAgain)) }
++        coVerify(exactly = 2) { manager.reconcile(capture(reconciledAgain), 3) }
+         coVerify(exactly = 0) { cache.getInProgressSnapshot() }
+         assertEquals(setOf("tt_p3_movie", "tt_p3_show"), reconciledAgain.last().map { it.contentId }.toSet())
+     }
